@@ -177,4 +177,56 @@ describe('DOMSerializer', () => {
     // Estimated tokens should be well below 2,000 for 25 cards
     expect(snapshot.estimatedTokens).toBeLessThan(1200);
   });
+
+  it('pierces nested open Shadow DOM and resolves slotted light-DOM nodes', () => {
+    const doc = dom.window.document;
+    const host = doc.createElement('ha-app');
+    const outerShadow = host.attachShadow({ mode: 'open' });
+
+    const innerHost = doc.createElement('ha-panel');
+    const innerShadow = innerHost.attachShadow({ mode: 'open' });
+    innerShadow.innerHTML = `
+      <h2>Theme Settings</h2>
+      <label for="theme-select">Theme</label>
+      <select id="theme-select">
+        <option value="default" selected>Use default theme</option>
+        <option value="dark">Dark</option>
+      </select>
+      <button id="save-btn">Save</button>
+      <slot></slot>
+    `;
+
+    const slottedLink = doc.createElement('a');
+    slottedLink.setAttribute('href', '/docs');
+    slottedLink.textContent = 'Docs';
+    innerHost.appendChild(slottedLink);
+
+    outerShadow.appendChild(innerHost);
+    doc.body.appendChild(host);
+
+    const snapshot = serializer.serialize(doc.body);
+    expect(snapshot.markdown).toContain('## Theme Settings');
+    expect(snapshot.markdown).toContain('[1] [Select: "Use default theme" (options: Use default theme, Dark)]');
+    expect(snapshot.markdown).toContain('[2] [Button: Save]');
+    expect(snapshot.markdown).toContain('[3] [Docs](/docs)');
+    expect(snapshot.interactiveCount).toBe(3);
+
+    expect(serializer.getElementById(1)?.id).toBe('theme-select');
+    expect(serializer.getElementById(2)?.id).toBe('save-btn');
+    expect(serializer.getElementById(3)?.getAttribute('href')).toBe('/docs');
+  });
+
+  it('renders same-origin iframe content', () => {
+    const doc = dom.window.document;
+    const iframe = doc.createElement('iframe');
+    doc.body.appendChild(iframe);
+
+    const iframeDoc = iframe.contentDocument!;
+    iframeDoc.body.innerHTML = '<button id="inside-frame">Frame Action</button>';
+
+    const snapshot = serializer.serialize(doc.body);
+    expect(snapshot.markdown).toContain('[1] [Button: Frame Action]');
+    expect(snapshot.interactiveCount).toBe(1);
+    expect(serializer.getElementById(1)?.id).toBe('inside-frame');
+  });
 });

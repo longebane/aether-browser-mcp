@@ -277,6 +277,33 @@ export class DOMSerializer {
       case 'br':
         return '\n';
 
+      case 'slot': {
+        const slotEl = el as HTMLSlotElement;
+        const assigned = typeof slotEl.assignedNodes === 'function'
+          ? slotEl.assignedNodes({ flatten: true })
+          : [];
+        if (assigned.length > 0) {
+          let result = '';
+          for (const node of assigned) {
+            result += this.traverseNode(node, depth + 1);
+          }
+          return result;
+        }
+        return this.renderChildren(el, depth + 1);
+      }
+
+      case 'iframe': {
+        try {
+          const doc = (el as HTMLIFrameElement).contentDocument;
+          if (doc?.body) {
+            return `\n${this.traverseNode(doc.body, depth + 1)}\n`;
+          }
+        } catch {
+          // Cross-origin iframe; ignore
+        }
+        return '';
+      }
+
       default: {
         // Generic container or ARIA role
         const role = el.getAttribute('role')?.toLowerCase();
@@ -308,11 +335,13 @@ export class DOMSerializer {
   }
 
   /**
-   * Renders child nodes
+   * Renders child nodes (piercing open Shadow DOM when present)
    */
   private renderChildren(el: HTMLElement, depth: number): string {
     let result = '';
-    const childNodes = Array.from(el.childNodes);
+    const childNodes = el.shadowRoot
+      ? Array.from(el.shadowRoot.childNodes)
+      : Array.from(el.childNodes);
     for (const child of childNodes) {
       result += this.traverseNode(child, depth);
     }
@@ -363,8 +392,7 @@ export class DOMSerializer {
       'head',
       'svg', // Handled via aria-label or parent button
       'path',
-      'canvas',
-      'iframe'
+      'canvas'
     ];
     return ignored.includes(tagName);
   }
@@ -503,7 +531,11 @@ export class DOMSerializer {
   private getAssociatedLabel(input: HTMLInputElement): string {
     if (input.id && typeof document !== 'undefined') {
       try {
-        const label = document.querySelector(`label[for="${input.id}"]`);
+        const root = typeof input.getRootNode === 'function' ? input.getRootNode() : null;
+        const queryRoot = root && typeof (root as ShadowRoot | Document).querySelector === 'function'
+          ? (root as ShadowRoot | Document)
+          : document;
+        const label = queryRoot.querySelector(`label[for="${input.id}"]`);
         if (label) return this.getTextContent(label as HTMLElement).trim();
       } catch {
         // Query selector failed
