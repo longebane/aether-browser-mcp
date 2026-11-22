@@ -57,12 +57,20 @@ Standard browser automation approaches for LLMs have two core issues:
 
 ## Installation & Setup
 
-### 1. Install the Browser Extension
+### Option A: Quick Start (Recommended — Store Extension + `npx`)
 
-- **Chrome / Brave / Edge**: [Add to Chrome (Chrome Web Store)](https://chromewebstore.google.com/detail/aether-browser-bridge/oefgmdiklgbklpkbmfdhjplokeijgfee)
-- **Firefox**: [Add to Firefox (Mozilla Add-ons)](https://addons.mozilla.org/en-US/firefox/addon/aether-browser-bridge/)
+1. **Install the Browser Extension**:
+   - **Chrome / Brave / Edge**: [Add to Chrome (Chrome Web Store)](https://chromewebstore.google.com/detail/aether-browser-bridge/oefgmdiklgbklpkbmfdhjplokeijgfee)
+   - **Firefox**: [Add to Firefox (Mozilla Add-ons)](https://addons.mozilla.org/en-US/firefox/addon/aether-browser-bridge/)
 
-Or build from source:
+2. **Configure your MCP client** using `npx` (see [Client Configuration](#client-configuration) below).
+
+> **Note on Native Messaging:** The extension connects directly to the MCP server over the local WebSocket relay (`ws://127.0.0.1:18888`), so Native Messaging registration is **optional** for standard local usage.
+
+---
+
+### Option B: Build from Source
+
 ```bash
 git clone https://github.com/longebane/aether-browser-mcp.git
 cd aether-browser-mcp
@@ -70,14 +78,21 @@ npm install
 npm run build
 ```
 
-### 2. Load the Chrome Extension
+#### Load the Unpacked Extension (Chrome / Chromium / Brave / Edge)
 
-1. Open Google Chrome and navigate to `chrome://extensions/`.
+1. Open `chrome://extensions/` in your browser.
 2. Toggle **Developer mode** in the top right.
-3. Click **Load unpacked** and select the `dist/extension` folder inside this repository.
-4. Copy the generated Extension ID.
+3. Click **Load unpacked** and select the `dist/chrome` folder (also mirrored to `dist/extension`) inside this repository.
+4. Copy the generated Extension ID if you plan to register the optional Native Messaging host.
 
-### 3. Register the Native Messaging Host
+#### (Optional) Register the Native Messaging Host
+
+**Linux / macOS:**
+```bash
+chmod +x ./scripts/install-host.sh
+./scripts/install-host.sh --extension-id <YOUR_EXTENSION_ID>
+```
+*(Omit `--extension-id` if you installed from the Chrome Web Store; add `--firefox` to also register for Firefox.)*
 
 **Windows (PowerShell):**
 ```powershell
@@ -88,6 +103,8 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-host.ps1 -ExtensionId
 
 ## Client Configuration
 
+If you installed the extension from the store (Option A), use `npx` so you don't need to clone or build the repo. If you built from source (Option B), replace the `npx` config with `"command": "node"` and `"args": ["/absolute/path/to/aether-browser-mcp/dist/mcp/index.js"]`.
+
 ### Claude Desktop
 
 Add to `claude_desktop_config.json`:
@@ -96,8 +113,8 @@ Add to `claude_desktop_config.json`:
 {
   "mcpServers": {
     "aether-browser": {
-      "command": "node",
-      "args": ["<PATH_TO_AETHER_REPO>/dist/mcp/index.js"]
+      "command": "npx",
+      "args": ["-y", "@studio-dao/aether-browser-mcp"]
     }
   }
 }
@@ -111,8 +128,8 @@ Add under **Settings > Features > MCP**:
 {
   "cursor.mcpServers": {
     "aether-browser": {
-      "command": "node",
-      "args": ["<PATH_TO_AETHER_REPO>/dist/mcp/index.js"]
+      "command": "npx",
+      "args": ["-y", "@studio-dao/aether-browser-mcp"]
     }
   }
 }
@@ -126,12 +143,28 @@ Add to `~/.gemini/antigravity/mcp_config.json`:
 {
   "mcpServers": {
     "aether-browser": {
-      "command": "node",
-      "args": ["<PATH_TO_AETHER_REPO>/dist/mcp/index.js"]
+      "command": "npx",
+      "args": ["-y", "@studio-dao/aether-browser-mcp"]
     }
   }
 }
 ```
+
+<details>
+<summary>From-source client config (if running a local clone instead of npx)</summary>
+
+```json
+{
+  "mcpServers": {
+    "aether-browser": {
+      "command": "node",
+      "args": ["/absolute/path/to/aether-browser-mcp/dist/mcp/index.js"]
+    }
+  }
+}
+```
+
+</details>
 
 ---
 
