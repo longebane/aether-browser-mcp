@@ -137,7 +137,7 @@ Add under **Settings > Features > MCP**:
 
 ### Antigravity
 
-Add to `~/.gemini/antigravity/mcp_config.json`:
+Add to `~/.gemini/config/mcp_config.json`:
 
 ```json
 {
