@@ -50,7 +50,7 @@ describe('MCP Server & Bridge Integration', () => {
     });
 
     expect(result.isError).toBe(true);
-    expect(result.content[0].text).toContain('No active Chrome Extension connected');
+    expect(result.content[0].text).toContain('No active browser extension connected');
   });
 
   it('executes get_active_tab when extension responds', async () => {
@@ -199,5 +199,87 @@ describe('MCP Server & Bridge Integration', () => {
     expect(result.content[0].text).toContain('Remaining agent tabs: 0');
 
     mockExtension.close();
+  });
+
+  it('routes concurrent multi-agent requests with isolated sessionIds even when peer connects before extension', async () => {
+    const serverA = await createMcpServer(bridge);
+    const bridgeB = new BridgeServer({ port: testPort, defaultTimeoutMs: 3000 });
+    const serverB = await createMcpServer(bridgeB);
+
+    // Connect mock extension AFTER peer MCP client B is already connected
+    const mockExtension = new WebSocket(`ws://127.0.0.1:${testPort}`);
+    await new Promise<void>((resolve) => {
+      mockExtension.on('open', () => resolve());
+    });
+
+    const seenSessions = new Set<string>();
+    mockExtension.on('message', (data: string) => {
+      const msg = JSON.parse(data.toString());
+      if (msg.sessionId) seenSessions.add(msg.sessionId);
+
+      if (msg.type === 'GET_DOM_SNAPSHOT') {
+        mockExtension.send(JSON.stringify({
+          id: msg.id,
+          success: true,
+          data: {
+            url: `https://example.com/${msg.sessionId}`,
+            title: `Session ${msg.sessionId}`,
+            markdown: `# Session ${msg.sessionId}`,
+            elementCount: 1,
+            interactiveCount: 0,
+            estimatedTokens: 5,
+            timestamp: Date.now()
+          }
+        }));
+      }
+    });
+
+    const callA = (serverA as any)._requestHandlers.get(CallToolRequestSchema.shape.method.value);
+    const callB = (serverB as any)._requestHandlers.get(CallToolRequestSchema.shape.method.value);
+
+    const [resA, resB] = await Promise.all([
+      callA({ method: 'tools/call', params: { name: 'get_active_tab', arguments: {} } }),
+      callB({ method: 'tools/call', params: { name: 'get_active_tab', arguments: {} } })
+    ]);
+
+    expect(resA.isError).toBeUndefined();
+    expect(resB.isError).toBeUndefined();
+    expect(resA.content[0].text).toContain(`# Session ${bridge.sessionId}`);
+    expect(resB.content[0].text).toContain(`# Session ${bridgeB.sessionId}`);
+    expect(seenSessions.size).toBe(2);
+
+    mockExtension.close();
+    await bridgeB.stop();
+  });
+
+  it('promotes client bridge to host when primary host bridge exits', async () => {
+    await bridge.start();
+    const bridgeB = new BridgeServer({ port: testPort, defaultTimeoutMs: 3000 });
+    await bridgeB.start();
+
+    // Primary host exits; bridgeB should promote itself to host on testPort
+    await bridge.stop();
+    await new Promise((r) => setTimeout(r, 500));
+
+    const mockExtension = new WebSocket(`ws://127.0.0.1:${testPort}`);
+    await new Promise<void>((resolve) => {
+      mockExtension.on('open', () => resolve());
+    });
+
+    mockExtension.on('message', (data: string) => {
+      const msg = JSON.parse(data.toString());
+      mockExtension.send(JSON.stringify({
+        id: msg.id,
+        success: true,
+        data: { tabId: 42, url: 'https://failover.example', title: 'Failover OK', active: true }
+      }));
+    });
+
+    const tabInfo = await bridgeB.sendRequest('GET_TAB_INFO');
+    expect(tabInfo.tabId).toBe(42);
+    expect(tabInfo.title).toBe('Failover OK');
+
+    mockExtension.close();
+    await bridgeB.stop();
   });
 });

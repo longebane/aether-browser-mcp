@@ -15,7 +15,12 @@ import {
 export class DOMSerializer {
   private elementMap: Map<number, HTMLElement> = new Map();
   private nextId = 1;
-  private options: Required<DOMSerializerOptions>;
+  private options: Required<
+    Pick<
+      DOMSerializerOptions,
+      'maxDepth' | 'viewportOnly' | 'maxTextLength' | 'filterHidden' | 'compactLists'
+    >
+  >;
 
   constructor(options?: DOMSerializerOptions) {
     this.options = {

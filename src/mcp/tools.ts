@@ -7,6 +7,14 @@ export const GET_ACTIVE_TAB_TOOL: Tool = {
   inputSchema: {
     type: 'object',
     properties: {
+      tabId: {
+        type: 'number',
+        description: 'Optional tab ID to inspect. Defaults to this agent session tab (or active browser tab if none).'
+      },
+      inspectActive: {
+        type: 'boolean',
+        description: 'If true, inspects the browser window currently active tab instead of this session tab.'
+      },
       viewportOnly: {
         type: 'boolean',
         description: 'If true, only serializes elements currently visible within the viewport.'
@@ -34,6 +42,10 @@ export const INTERACT_ELEMENT_TOOL: Tool = {
         type: 'string',
         enum: ['click', 'type', 'select', 'scroll', 'hover', 'press_key', 'focus', 'clear'],
         description: 'The browser interaction type.'
+      },
+      tabId: {
+        type: 'number',
+        description: 'Optional tab ID to target. Defaults to this agent session tab.'
       },
       elementId: {
         type: 'number',
@@ -80,6 +92,10 @@ export const CAPTURE_VIEWPORT_TOOL: Tool = {
   inputSchema: {
     type: 'object',
     properties: {
+      tabId: {
+        type: 'number',
+        description: 'Optional tab ID to capture. Defaults to this agent session tab.'
+      },
       format: {
         type: 'string',
         enum: ['png', 'jpeg'],

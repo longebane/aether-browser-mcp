@@ -10,7 +10,7 @@ import {
 import { TabManager } from './tab-manager.js';
 import { BridgeTransport } from './transport.js';
 
-const EXTENSION_VERSION = chrome.runtime.getManifest?.().version || '0.1.2';
+const EXTENSION_VERSION = chrome.runtime.getManifest?.().version || '0.1.3';
 
 const tabManager = new TabManager();
 const transport = new BridgeTransport(handleBridgeRequest);
@@ -28,13 +28,15 @@ function buildStatusResponse(id?: string): BridgeResponse {
 }
 
 async function handleBridgeRequest(msg: BridgeMessage): Promise<BridgeResponse> {
+  const sessionId = msg.sessionId;
+
   try {
     switch (msg.type) {
       case 'STATUS':
         return buildStatusResponse(msg.id);
 
       case 'GET_TAB_INFO': {
-        const tab = await tabManager.resolveTargetTab((msg.payload as any)?.tabId);
+        const tab = await tabManager.resolveTargetTab((msg.payload as any)?.tabId, sessionId);
         const tabInfo: TabInfo = {
           tabId: tab.id!,
           url: tab.url || '',
@@ -57,13 +59,14 @@ async function handleBridgeRequest(msg: BridgeMessage): Promise<BridgeResponse> 
           const updateOpts: chrome.tabs.UpdateProperties = { url: payload.url };
           if (payload.active) updateOpts.active = true;
           tab = (await chrome.tabs.update(currentActive.id!, updateOpts)) ?? currentActive;
-          tabManager.lastAgentTabId = tab.id ?? currentActive.id!;
+          tabManager.bindSessionTab(sessionId, tab.id ?? currentActive.id!);
         } else {
           tab = await tabManager.getOrCreateAgentTab(
             payload.url,
             payload.active ?? false,
             payload.newTab ?? false,
-            payload.groupTitle
+            payload.groupTitle,
+            sessionId
           );
         }
 
@@ -80,17 +83,37 @@ async function handleBridgeRequest(msg: BridgeMessage): Promise<BridgeResponse> 
       case 'CLOSE_TAB':
       case 'CLEANUP_TABS': {
         const payload = (msg.payload || {}) as CloseTabOptions;
-        const result = await tabManager.closeTabs(payload, msg.type === 'CLEANUP_TABS');
+        const result = await tabManager.closeTabs(payload, msg.type === 'CLEANUP_TABS', sessionId);
         return { id: msg.id, success: true, data: result };
       }
 
       case 'CAPTURE_VIEWPORT': {
-        const tab = await tabManager.resolveTargetTab((msg.payload as any)?.tabId);
+        const tab = await tabManager.resolveTargetTab((msg.payload as any)?.tabId, sessionId);
         const options = (msg.payload || {}) as ScreenshotOptions;
         const format = options.format === 'jpeg' ? 'jpeg' : 'png';
         const quality = format === 'jpeg' ? (options.quality ?? 80) : undefined;
 
-        const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format, quality });
+        // captureVisibleTab captures the active tab of the window; briefly focus our target tab if it is in the background
+        let previousActiveTabId: number | undefined;
+        if (!tab.active && tab.id) {
+          try {
+            const [prev] = await chrome.tabs.query({ active: true, windowId: tab.windowId });
+            previousActiveTabId = prev?.id;
+            await chrome.tabs.update(tab.id, { active: true });
+          } catch {}
+        }
+
+        let dataUrl: string;
+        try {
+          dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format, quality });
+        } finally {
+          if (previousActiveTabId && previousActiveTabId !== tab.id) {
+            try {
+              await chrome.tabs.update(previousActiveTabId, { active: true });
+            } catch {}
+          }
+        }
+
         const result: ScreenshotResult = {
           dataUrl,
           mimeType: format === 'jpeg' ? 'image/jpeg' : 'image/png',
@@ -103,7 +126,7 @@ async function handleBridgeRequest(msg: BridgeMessage): Promise<BridgeResponse> 
       default: {
         const targetTab = (msg.payload as any)?.inspectActive
           ? await tabManager.getActiveTab()
-          : await tabManager.resolveTargetTab((msg.payload as any)?.tabId);
+          : await tabManager.resolveTargetTab((msg.payload as any)?.tabId, sessionId);
 
         const tabId = targetTab.id!;
         await tabManager.ensureContentScriptInjected(tabId);
@@ -149,6 +172,7 @@ if (typeof chrome.alarms !== 'undefined') {
   });
 }
 
+chrome.tabs.onRemoved.addListener((tabId) => tabManager.handleTabRemoved(tabId));
 chrome.tabs.onActivated.addListener(() => transport.connectWebSocket());
 chrome.windows.onFocusChanged.addListener(() => transport.connectWebSocket());
 

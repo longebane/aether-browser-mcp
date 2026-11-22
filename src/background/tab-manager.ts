@@ -5,6 +5,38 @@ const AGENT_TAB_GROUP_TITLE = '⚡ Aether Agent';
 export class TabManager {
   public lastAgentTabId: number | null = null;
   public lastAgentGroupId: number | null = null;
+  private sessionTabMap: Map<string, number> = new Map();
+
+  public getSessionTabId(sessionId?: string): number | undefined {
+    return sessionId ? this.sessionTabMap.get(sessionId) : undefined;
+  }
+
+  public bindSessionTab(sessionId: string | undefined, tabId: number): void {
+    this.lastAgentTabId = tabId;
+    if (sessionId) {
+      this.sessionTabMap.set(sessionId, tabId);
+    }
+  }
+
+  public handleTabRemoved(tabId: number): void {
+    if (this.lastAgentTabId === tabId) {
+      this.lastAgentTabId = null;
+    }
+    for (const [sid, tid] of this.sessionTabMap.entries()) {
+      if (tid === tabId) {
+        this.sessionTabMap.delete(sid);
+      }
+    }
+  }
+
+  private isTabClaimedByOtherSession(tabId: number, sessionId?: string): boolean {
+    for (const [sid, tid] of this.sessionTabMap.entries()) {
+      if (tid === tabId && sid !== sessionId) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   private async getSavedAgentGroupId(): Promise<number | null> {
     try {
@@ -108,7 +140,8 @@ export class TabManager {
     url: string,
     makeActive = false,
     forceNewTab = false,
-    customGroupTitle?: string
+    customGroupTitle?: string,
+    sessionId?: string
   ): Promise<chrome.tabs.Tab> {
     const groupTitle = customGroupTitle || AGENT_TAB_GROUP_TITLE;
 
@@ -121,27 +154,48 @@ export class TabManager {
     const agentGroup = await this.findExistingAgentGroup(targetWindowId);
     const windowId = agentGroup ? agentGroup.windowId : targetWindowId;
 
-    if (agentGroup && !forceNewTab) {
+    // 1. Session-isolated reuse: if this session already owns a live tab and isn't forcing a new one, reuse it
+    if (sessionId && !forceNewTab) {
+      const existingSessionTabId = this.sessionTabMap.get(sessionId);
+      if (existingSessionTabId !== undefined) {
+        try {
+          const existingTab = await chrome.tabs.get(existingSessionTabId);
+          if (existingTab?.id) {
+            const updateOpts: chrome.tabs.UpdateProperties = { url };
+            if (makeActive) updateOpts.active = true;
+            const updated = (await chrome.tabs.update(existingTab.id, updateOpts)) ?? existingTab;
+            this.bindSessionTab(sessionId, updated.id ?? existingTab.id);
+            return updated;
+          }
+        } catch {
+          this.sessionTabMap.delete(sessionId);
+        }
+      }
+    } else if (!sessionId && agentGroup && !forceNewTab) {
+      // Legacy fallback when no sessionId is provided
       try {
         const groupTabs = await chrome.tabs.query({ groupId: agentGroup.id });
-        if (groupTabs && groupTabs.length > 0) {
-          const targetTab = groupTabs.find((t) => t.active) || groupTabs[0];
+        const unclaimedTab = groupTabs.find((t) => t.id && !this.isTabClaimedByOtherSession(t.id));
+        if (unclaimedTab?.id) {
           const updateOpts: chrome.tabs.UpdateProperties = { url };
           if (makeActive) updateOpts.active = true;
 
-          const updated = (await chrome.tabs.update(targetTab.id!, updateOpts)) ?? targetTab;
-          this.lastAgentTabId = updated.id ?? targetTab.id!;
+          const updated = (await chrome.tabs.update(unclaimedTab.id, updateOpts)) ?? unclaimedTab;
+          this.lastAgentTabId = updated.id ?? unclaimedTab.id;
           await this.setSavedAgentGroupId(agentGroup.id);
           return updated;
         }
       } catch {}
     }
 
+    // 2. Create a dedicated tab for this session (never hijacking another session's tab)
     const createOpts: chrome.tabs.CreateProperties = { url, active: makeActive };
     if (windowId) createOpts.windowId = windowId;
 
     const newTab = await chrome.tabs.create(createOpts);
-    this.lastAgentTabId = newTab.id!;
+    if (newTab.id) {
+      this.bindSessionTab(sessionId, newTab.id);
+    }
 
     if (typeof chrome.tabs.group === 'function' && newTab.id) {
       try {
@@ -173,12 +227,26 @@ export class TabManager {
     return newTab;
   }
 
-  public async resolveTargetTab(requestedTabId?: number): Promise<chrome.tabs.Tab> {
+  public async resolveTargetTab(requestedTabId?: number, sessionId?: string): Promise<chrome.tabs.Tab> {
     if (requestedTabId) {
       try {
         const tab = await chrome.tabs.get(requestedTabId);
         if (tab) return tab;
       } catch {}
+    }
+
+    if (sessionId) {
+      const sessionTabId = this.sessionTabMap.get(sessionId);
+      if (sessionTabId !== undefined) {
+        try {
+          const tab = await chrome.tabs.get(sessionTabId);
+          if (tab && !tab.discarded) return tab;
+        } catch {
+          this.sessionTabMap.delete(sessionId);
+        }
+      }
+      // Session has not opened its own tab yet -> fall back to user's active tab rather than another agent's tab
+      return await this.getActiveTab();
     }
 
     if (this.lastAgentTabId) {
@@ -205,7 +273,11 @@ export class TabManager {
     return await this.getActiveTab();
   }
 
-  public async closeTabs(payload: CloseTabOptions, forceAll: boolean): Promise<CloseTabResult> {
+  public async closeTabs(
+    payload: CloseTabOptions,
+    forceAll: boolean,
+    sessionId?: string
+  ): Promise<CloseTabResult> {
     const closedIds: number[] = [];
 
     if (payload.allAgentTabs || forceAll) {
@@ -221,25 +293,26 @@ export class TabManager {
           }
         } catch {}
       }
-      if (this.lastAgentTabId && !closedIds.includes(this.lastAgentTabId)) {
-        try {
-          await chrome.tabs.remove(this.lastAgentTabId);
-          closedIds.push(this.lastAgentTabId);
-        } catch {}
+      for (const tid of new Set([...this.sessionTabMap.values(), ...(this.lastAgentTabId ? [this.lastAgentTabId] : [])])) {
+        if (!closedIds.includes(tid)) {
+          try {
+            await chrome.tabs.remove(tid);
+            closedIds.push(tid);
+          } catch {}
+        }
       }
+      this.sessionTabMap.clear();
       this.lastAgentTabId = null;
       await this.setSavedAgentGroupId(null);
     } else {
       const targetTab = payload.tabId
         ? await chrome.tabs.get(payload.tabId).catch(() => null)
-        : await this.resolveTargetTab().catch(() => null);
+        : await this.resolveTargetTab(undefined, sessionId).catch(() => null);
 
       if (targetTab?.id) {
         await chrome.tabs.remove(targetTab.id);
         closedIds.push(targetTab.id);
-        if (this.lastAgentTabId === targetTab.id) {
-          this.lastAgentTabId = null;
-        }
+        this.handleTabRemoved(targetTab.id);
       }
     }
 
@@ -253,6 +326,8 @@ export class TabManager {
           await this.setSavedAgentGroupId(null);
         }
       } catch {}
+    } else {
+      remainingCount = this.sessionTabMap.size;
     }
 
     return {

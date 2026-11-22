@@ -77,7 +77,7 @@ export async function createMcpServer(bridgeServer?: BridgeServer): Promise<Serv
           try {
             const freshSnapshot = await bridge.sendRequest<DOMSnapshot>(
               'GET_DOM_SNAPSHOT',
-              { viewportOnly: false },
+              { tabId: action.tabId, viewportOnly: false },
               5000
             );
             snapshotText = `\n\n### Updated Page State:\n${freshSnapshot.markdown}`;
@@ -116,14 +116,19 @@ export async function createMcpServer(bridgeServer?: BridgeServer): Promise<Serv
 
         case 'navigate_tab': {
           const nav = args as unknown as NavigationOptions;
-          await bridge.sendRequest<any>('NAVIGATE', nav, 25000);
-          const snapshot = await bridge.sendRequest<DOMSnapshot>('GET_DOM_SNAPSHOT', {}, 10000);
+          const navResult = await bridge.sendRequest<any>('NAVIGATE', nav, 25000);
+          const snapshot = await bridge.sendRequest<DOMSnapshot>(
+            'GET_DOM_SNAPSHOT',
+            navResult?.tabId ? { tabId: navResult.tabId } : {},
+            10000
+          );
 
+          const tabLabel = navResult?.tabId ? ` (tabId: ${navResult.tabId})` : '';
           return {
             content: [
               {
                 type: 'text',
-                text: `Navigated to ${nav.url}\n\n${snapshot.markdown}`
+                text: `Navigated to ${nav.url}${tabLabel}\n\n${snapshot.markdown}`
               }
             ]
           };
@@ -143,7 +148,7 @@ export async function createMcpServer(bridgeServer?: BridgeServer): Promise<Serv
         }
 
         case 'get_browser_status': {
-          const tabInfo = await bridge.sendRequest<TabInfo>('GET_TAB_INFO');
+          const tabInfo = await bridge.sendRequest<TabInfo>('GET_TAB_INFO', args || {});
           return {
             content: [
               {
@@ -151,6 +156,7 @@ export async function createMcpServer(bridgeServer?: BridgeServer): Promise<Serv
                 text: JSON.stringify(
                   {
                     connected: bridge.isConnected(),
+                    sessionId: bridge.sessionId,
                     activeTab: tabInfo,
                     version: SERVER_VERSION
                   },

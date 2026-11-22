@@ -1,4 +1,6 @@
 export interface DOMSerializerOptions {
+  tabId?: number;
+  inspectActive?: boolean;
   maxDepth?: number;
   viewportOnly?: boolean;
   maxTextLength?: number;
@@ -51,6 +53,7 @@ export type ActionType =
 
 export interface BrowserAction {
   action: ActionType;
+  tabId?: number;
   elementId?: number;
   text?: string;
   value?: string;
@@ -71,6 +74,7 @@ export interface ActionResult {
 }
 
 export interface ScreenshotOptions {
+  tabId?: number;
   format?: 'png' | 'jpeg';
   quality?: number;
 }
@@ -129,6 +133,7 @@ export type BridgeMessageType =
 
 export interface BridgeMessage<T = unknown> {
   id: string;
+  sessionId?: string;
   type: BridgeMessageType;
   payload?: T;
 }
