@@ -36,10 +36,14 @@ for (const file of ['package.json', 'package-lock.json', 'tsconfig.json', 'tscon
 }
 
 // Compress
-const winTemp = tempDir.replace(/\//g, '\\');
-const winZip = sourceZipOutput.replace(/\//g, '\\');
-const psCmd = `powershell.exe -Command "Compress-Archive -Path '${winTemp}\\*' -DestinationPath '${winZip}' -CompressionLevel Optimal"`;
-execSync(psCmd, { stdio: 'inherit' });
+try {
+  execSync(`cd "${tempDir}" && zip -r "${sourceZipOutput}" . -x "*.DS_Store"`, { stdio: 'pipe' });
+} catch {
+  const winTemp = tempDir.replace(/\//g, '\\');
+  const winZip = sourceZipOutput.replace(/\//g, '\\');
+  const psCmd = `powershell.exe -Command "Compress-Archive -Path '${winTemp}\\*' -DestinationPath '${winZip}' -CompressionLevel Optimal"`;
+  execSync(psCmd, { stdio: 'inherit' });
+}
 
 rmSync(tempDir, { recursive: true, force: true });
 console.log(`Successfully created source zip:\n-> ${sourceZipOutput}`);
