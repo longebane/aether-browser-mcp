@@ -14,6 +14,10 @@
     "build:mcp": "tsc -p tsconfig.mcp.json",
     "pack": "node scripts/pack-extension.js",
     "pack:extension": "node scripts/pack-extension.js",
+    "pack:source": "node scripts/pack-source.js",
+    "sync:version": "node scripts/sync-version.js",
+    "version": "node scripts/sync-version.js && git add extension/manifest.json extension/manifest.firefox.json",
+    "publish:init": "npx -y publish-browser-extension init",
     "test": "vitest run",
     "test:watch": "vitest",
     "dev": "vite build --watch"
