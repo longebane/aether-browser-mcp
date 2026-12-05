@@ -64,7 +64,7 @@ jobs:
 
       - name: Publish to Chrome Web Store
         env:
-          DRY_RUN: ${{ inputs.dry_run == true && '--dry-run' || '' }}
+          DRY_RUN_FLAG: ${{ inputs.dry_run == true && '--dry-run' || '' }}
           CHROME_PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
           CHROME_SERVICE_ACCOUNT_CLIENT_EMAIL: ${{ secrets.CHROME_SERVICE_ACCOUNT_CLIENT_EMAIL }}
           CHROME_SERVICE_ACCOUNT_PRIVATE_KEY: ${{ secrets.CHROME_SERVICE_ACCOUNT_PRIVATE_KEY }}
@@ -73,9 +73,13 @@ jobs:
           CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
         run: |
           ZIP_PATH="dist/aether-chrome-v${{ steps.pkg.outputs.version }}.zip"
+          EXTRA_ARGS=()
+          if [[ -n "${DRY_RUN_FLAG:-}" ]]; then
+            EXTRA_ARGS+=("$DRY_RUN_FLAG")
+          fi
           if [[ -n "${CHROME_PUBLISHER_ID:-}" && -n "${CHROME_SERVICE_ACCOUNT_CLIENT_EMAIL:-}" && -n "${CHROME_SERVICE_ACCOUNT_PRIVATE_KEY:-}" ]]; then
             npx -y publish-browser-extension \
-              $DRY_RUN \
+              "${EXTRA_ARGS[@]}" \
               --chrome-api-version v2 \
               --chrome-extension-id oefgmdiklgbklpkbmfdhjplokeijgfee \
               --chrome-publisher-id "$CHROME_PUBLISHER_ID" \
@@ -84,7 +88,7 @@ jobs:
               --chrome-zip "$ZIP_PATH"
           elif [[ -n "${CHROME_CLIENT_ID:-}" && -n "${CHROME_CLIENT_SECRET:-}" && -n "${CHROME_REFRESH_TOKEN:-}" ]]; then
             npx -y publish-browser-extension \
-              $DRY_RUN \
+              "${EXTRA_ARGS[@]}" \
               --chrome-api-version v1.1 \
               --chrome-extension-id oefgmdiklgbklpkbmfdhjplokeijgfee \
               --chrome-client-id "$CHROME_CLIENT_ID" \
@@ -97,7 +101,7 @@ jobs:
 
       - name: Publish to Firefox Add-ons (AMO)
         env:
-          DRY_RUN: ${{ inputs.dry_run == true && '--dry-run' || '' }}
+          DRY_RUN_FLAG: ${{ inputs.dry_run == true && '--dry-run' || '' }}
           FIREFOX_JWT_ISSUER: ${{ secrets.FIREFOX_JWT_ISSUER }}
           FIREFOX_JWT_SECRET: ${{ secrets.FIREFOX_JWT_SECRET }}
         run: |
@@ -105,8 +109,12 @@ jobs:
             echo "Skipping Firefox AMO publish (FIREFOX_JWT_ISSUER / FIREFOX_JWT_SECRET not set)."
             exit 0
           fi
+          EXTRA_ARGS=()
+          if [[ -n "${DRY_RUN_FLAG:-}" ]]; then
+            EXTRA_ARGS+=("$DRY_RUN_FLAG")
+          fi
           npx -y publish-browser-extension \
-            $DRY_RUN \
+            "${EXTRA_ARGS[@]}" \
             --firefox-extension-id "aether@studiodao.com" \
             --firefox-jwt-issuer "$FIREFOX_JWT_ISSUER" \
             --firefox-jwt-secret "$FIREFOX_JWT_SECRET" \
